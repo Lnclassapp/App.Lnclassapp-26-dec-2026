@@ -1,9 +1,10 @@
-// ⚡ FRONT · lib/figures/coordinate_plane — le repère orthogonal : axes gradués, points, vecteurs, droites y = ax + b, segments
-// Rôle : lit `xmin`, `xmax`, `ymin`, `ymax`, `points`, `vectors`, `lines`, `segments` ; revérifie les bornes avant de dessiner ; repère orthonormé, centré dans le cadre
-// ADR  : 0116-fiche-de-revision-par-notion-et-figures-parametrees (§4.2) · UDR : 0141-fiche-de-revision-en-quatre-blocs (§3.3) · chargé par import() depuis controllers/figure_controller
+// ⚡ FRONT · lib/figures/coordinate_plane — le repère orthogonal : axes gradués, points, vecteurs, droites y = ax + b, segments, courbes
+// Rôle : lit `xmin`, `xmax`, `ymin`, `ymax`, `points`, `vectors`, `lines`, `segments`, `curves`, `scale` ; revérifie les bornes avant de dessiner ; repère orthonormé et centré, sauf `scale: "free"`
+// ADR  : 0116-fiche-de-revision-par-notion-et-figures-parametrees (§4.2), 0161-courbe-en-points · UDR : 0141-fiche-de-revision-en-quatre-blocs (§3.3) · chargé par import() depuis controllers/figure_controller
 //
 // Formes lues (contrat de l'ADR §4.2) :
 //   point  { id, x, y }     vecteur  { label, dx, dy, ox, oy }     droite  { a, b } (y = ax + b)     segment  { x1, y1, x2, y2 }
+//   courbe { points: [[x, y], …] }, reliés dans l'ordre     scale  "equal" (par défaut) ou "free" : chaque axe remplit le cadre
 
 import { el, root, label, fixed, round, clamp } from "./svg"
 
@@ -12,8 +13,14 @@ const HEIGHT = 340
 const MARGIN = 30
 const RANGE = 50
 const LIMITS = { points: 12, vectors: 8, lines: 6, segments: 12 }
+const MAX_CURVES = 4
+const CURVE_POINTS = { min: 2, max: 121 }
+const SCALES = ["equal", "free"]
 const MAX_TICKS = 12
 const STEPS = [1, 2, 5]
+
+// Un cadre de découpe par dessin : deux repères de la même page n'ont jamais le même identifiant.
+let clips = 0
 
 const finite = (value) => typeof value === "number" && Number.isFinite(value)
 const all = (item, keys) => item && typeof item === "object" && keys.every((key) => finite(item[key]))
@@ -36,28 +43,44 @@ function read(params) {
     if (!Array.isArray(items) || items.length > max) throw new Error(`coordinate_plane : ${name} hors limites`)
     model[name] = items
   }
+  model.curves = readCurves(params.curves ?? [])
+  model.scale = params.scale ?? "equal"
+  if (!SCALES.includes(model.scale)) throw new Error("coordinate_plane : échelle inconnue")
   return model
 }
 
+const pair = (point) => Array.isArray(point) && point.length === 2 && point.every((value) => finite(value) && Math.abs(value) <= RANGE)
+
+function readCurves(curves) {
+  if (!Array.isArray(curves) || curves.length > MAX_CURVES) throw new Error("coordinate_plane : curves hors limites")
+  return curves.map((curve) => {
+    const points = curve?.points
+    if (!Array.isArray(points) || points.length < CURVE_POINTS.min || points.length > CURVE_POINTS.max || !points.every(pair)) throw new Error("coordinate_plane : courbe invalide")
+    return points
+  })
+}
+
 export function create(canvas, params) {
-  const state = { svg: null, uid: 0 }
+  const state = { svg: null }
 
   function draw(next) {
-    const { xmin, xmax, ymin, ymax, points, vectors, lines, segments } = read(next)
-    const unit = Math.min((WIDTH - 2 * MARGIN) / (xmax - xmin), (HEIGHT - 2 * MARGIN) / (ymax - ymin))
-    const left = (WIDTH - (xmax - xmin) * unit) / 2
-    const top = (HEIGHT - (ymax - ymin) * unit) / 2
-    const px = (x) => round(left + (x - xmin) * unit)
-    const py = (y) => round(HEIGHT - top - (y - ymin) * unit)
+    const { xmin, xmax, ymin, ymax, points, vectors, lines, segments, curves, scale } = read(next)
+    const fit = { x: (WIDTH - 2 * MARGIN) / (xmax - xmin), y: (HEIGHT - 2 * MARGIN) / (ymax - ymin) }
+    const unit = scale === "free" ? fit : { x: Math.min(fit.x, fit.y), y: Math.min(fit.x, fit.y) }
+    const [width, height] = [(xmax - xmin) * unit.x, (ymax - ymin) * unit.y]
+    const left = (WIDTH - width) / 2
+    const top = (HEIGHT - height) / 2
+    const px = (x) => round(left + (x - xmin) * unit.x)
+    const py = (y) => round(HEIGHT - top - (y - ymin) * unit.y)
     const svg = root(WIDTH, HEIGHT)
-    const clip = `figure-plane-${state.uid++}`
+    const clip = `figure-plane-${clips++}`
     const defs = el("defs", {}, svg)
-    el("rect", { x: px(xmin), y: py(ymax), width: round((xmax - xmin) * unit), height: round((ymax - ymin) * unit) }, el("clipPath", { id: clip }, defs))
+    el("rect", { x: px(xmin), y: py(ymax), width: round(width), height: round(height) }, el("clipPath", { id: clip }, defs))
 
     const [sx, sy] = [stepFor(xmax - xmin), stepFor(ymax - ymin)]
     const axisX = py(clamp(0, ymin, ymax))
     const axisY = px(clamp(0, xmin, xmax))
-    el("rect", { x: px(xmin), y: py(ymax), width: round((xmax - xmin) * unit), height: round((ymax - ymin) * unit), fill: "none", stroke: "grid", "stroke-width": 1 }, svg)
+    el("rect", { x: px(xmin), y: py(ymax), width: round(width), height: round(height), fill: "none", stroke: "grid", "stroke-width": 1 }, svg)
     for (let x = Math.ceil(xmin / sx) * sx; x <= xmax + 1e-9; x += sx) {
       const value = round(x)
       el("line", { x1: px(value), y1: py(ymin), x2: px(value), y2: py(ymax), stroke: "grid", "stroke-width": 0.75, "data-xtick": value }, svg)
@@ -78,9 +101,14 @@ export function create(canvas, params) {
     segments.filter((segment) => all(segment, ["x1", "y1", "x2", "y2"])).forEach((segment) => {
       el("line", { x1: px(segment.x1), y1: py(segment.y1), x2: px(segment.x2), y2: py(segment.y2), stroke: "ink", "stroke-width": 2, "stroke-linecap": "round", "data-segment": "" }, content)
     })
+    curves.forEach((curve) => {
+      el("polyline", { points: curve.map(([x, y]) => `${px(x)},${py(y)}`).join(" "), fill: "none", stroke: "primary", "stroke-width": 2.5, "stroke-linejoin": "round", "data-curve": "" }, content)
+    })
     vectors.filter((vector) => finite(vector?.dx) && finite(vector?.dy)).forEach((vector, index) => drawVector(content, vector, index, { px, py }))
     points.filter((point) => all(point, ["x", "y"])).forEach((point) => {
-      const group = el("g", { "data-point": point.id ?? "" }, content)
+      // Un point du cadre se dessine entier avec son nom, même posé sur le bord ; hors du cadre, il reste coupé.
+      const inside = point.x >= xmin && point.x <= xmax && point.y >= ymin && point.y <= ymax
+      const group = el("g", { "data-point": point.id ?? "" }, inside ? svg : content)
       el("circle", { cx: px(point.x), cy: py(point.y), r: 4.5, fill: "accent", stroke: "paper", "stroke-width": 1.5 }, group)
       if (typeof point.id === "string" && point.id) label(group, px(point.x) + 12, py(point.y) - 8, `${point.id}`, { tone: "accent", size: 14 })
     })

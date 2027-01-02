@@ -76,6 +76,32 @@ class Catalog::FigureKindsSystemTest < ApplicationSystemTestCase
     assert_selector "#host svg [data-vector]", count: 1, visible: :all
   end
 
+  test "a plane draws its curves, and a free scale gives each axis its own unit" do
+    params = { "xmin" => 0, "xmax" => 4, "ymin" => 0, "ymax" => 16, "scale" => "free", "points" => [ { "id" => "O", "x" => 0, "y" => 0 } ],
+               "curves" => [ { "points" => (0..40).map { |rank| [ rank / 10.0, (rank / 10.0)**2 ] } }, { "points" => [ [ 0, 2 ], [ 4, 2 ] ] } ] }
+    mount(figure(kind: "coordinate_plane", params:))
+
+    assert_selector "#host svg polyline[data-curve]", count: 2, visible: :all
+    first, *, last = page.evaluate_script("document.querySelector('#host [data-curve]').getAttribute('points')").split.map { |pair| pair.split(",").map(&:to_f) }
+    assert_equal [ [ 30.0, 310.0 ], [ 410.0, 30.0 ] ], [ first, last ], "la courbe va du coin bas gauche au coin haut droit du cadre"
+  end
+
+  test "two planes of the same page each keep their own clipping frame" do
+    planes = [ 4, 40 ].map { |xmax| figure(kind: "coordinate_plane", params: { "xmin" => 0, "xmax" => xmax, "ymin" => 0, "ymax" => 4 }) }
+    mount_html(planes.map { ApplicationController.render(partial: "catalog/figures/figure", locals: { figure: it }) }.join)
+
+    assert_selector "#host svg clipPath", count: 2, visible: :all
+    assert_equal 2, page.evaluate_script("new Set([...document.querySelectorAll('#host clipPath')].map((n) => n.id)).size")
+  end
+
+  test "a plane with an invalid curve keeps its description" do
+    params = { "xmin" => 0, "xmax" => 4, "ymin" => 0, "ymax" => 4, "curves" => [ { "f" => "x*x" } ] }
+    mount(figure(kind: "coordinate_plane", params:))
+
+    assert_selector "#host [data-figure-state=error]", visible: :all
+    assert_no_selector "#host svg", visible: :all
+  end
+
   test "a bar chart draws one bar per value, proportional to it" do
     mount(figure(kind: "stat_chart", params: { "chart" => "bars", "series" => [ 4, 8, 2 ], "labels" => %w[a b c] }))
 

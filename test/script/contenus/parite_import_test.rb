@@ -54,6 +54,7 @@ class ContenusPariteImportTest < ActiveSupport::TestCase
                    "labels" => [ { "part" => "right_atrium" }, { "part" => "aorta", "text" => "Aorte" } ] }.freeze
   TREE_PARAMS = { "layout" => "tree", "nodes" => %w[r a b].map { { "id" => it, "label" => it } }, "edges" => [ { "from" => "r", "to" => "a" }, { "from" => "r", "to" => "b" } ] }.freeze
 
+  CURVE_PARAMS = { "xmin" => 0, "xmax" => 4, "ymin" => 0, "ymax" => 16, "scale" => "free", "curves" => [ { "points" => [ [ 0, 0 ], [ 2, 4 ], [ 4, 16 ] ] } ] }.freeze
   LENS_PARAMS = { "mode" => "lens", "lens" => "convergent", "focal" => 4, "object_distance" => 12, "object_height" => 2 }.freeze
   ALKANE_PARAMS = { "mode" => "alkane", "carbons" => 3, "display" => "developed" }.freeze
   WATER_PARAMS = { "mode" => "custom",
@@ -77,7 +78,7 @@ class ContenusPariteImportTest < ActiveSupport::TestCase
 
   test "un tracé optique et une molécule bien formés passent l'import et le script" do
     [ figure_of("optics", LENS_PARAMS), figure_of("optics", { "mode" => "eye", "defect" => "myopia", "correction" => "divergent" }),
-      figure_of("molecule", ALKANE_PARAMS), figure_of("molecule", WATER_PARAMS) ].each do |figure|
+      figure_of("molecule", ALKANE_PARAMS), figure_of("molecule", WATER_PARAMS), figure_of("coordinate_plane", CURVE_PARAMS) ].each do |figure|
       document = mutated { it["figures"][0] = figure }
 
       assert_empty import_pairs(document), figure["kind"]
@@ -150,6 +151,9 @@ class ContenusPariteImportTest < ActiveSupport::TestCase
     "CA-8 figure de sorte inconnue" => [ ->(c) { c["figures"][0]["kind"] = "hologram" }, nil ],
     "CA-8 paramètre hors bornes" => [ ->(c) { c["figures"][0]["params"]["points"][0]["x"] = 99 }, "figure_invalid" ],
     "CA-8 figure sans description" => [ ->(c) { c["figures"][0]["description"] = "" }, nil ],
+    "courbe écrite par une formule" => [ ->(c) { c["figures"][0] = figure_of("coordinate_plane", CURVE_PARAMS.merge("curves" => [ { "f" => "x*x" } ])) }, "figure_invalid" ],
+    "courbe dont un point sort des bornes" => [ ->(c) { c["figures"][0] = figure_of("coordinate_plane", CURVE_PARAMS.merge("curves" => [ { "points" => [ [ 0, 0 ], [ 1, 99 ] ] } ])) }, "figure_invalid" ],
+    "repère d'échelle inconnue" => [ ->(c) { c["figures"][0] = figure_of("coordinate_plane", CURVE_PARAMS.merge("scale" => "log")) }, "figure_invalid" ],
     "frise dont un événement est avant start" => [ ->(c) { c["figures"][0] = figure_of("timeline", TIMELINE_PARAMS.merge("events" => [ { "at" => 1850, "label" => "Avant" } ])) }, "figure_invalid" ],
     "carte dont un lieu n'est pas dans le fond" => [ ->(c) { c["figures"][0] = figure_of("map", MAP_PARAMS.merge("places" => [ { "id" => "paris" } ])) }, "figure_invalid" ],
     "schéma tree à deux racines" => [ ->(c) { c["figures"][0] = figure_of("diagram", TREE_PARAMS.merge("edges" => [ { "from" => "r", "to" => "a" } ])) }, "figure_invalid" ],
@@ -237,6 +241,9 @@ class ContenusPariteImportTest < ActiveSupport::TestCase
     "single_choice" => nil
   }.freeze
 
+  TWO_BLANKS = { "content" => "AN = ___ et MN = ___", "question_type" => "numeric", "explanation" => EXPLANATION, "hint" => "Applique Thalès.",
+                 "answers" => [ { "content" => "4", "blank" => 0 }, { "content" => "6", "blank" => 1 } ] }.freeze
+
   def sample(type) = Marshal.load(Marshal.dump(SAMPLES[type] || revision_question))
 
   def with_question(type, &block)
@@ -252,7 +259,8 @@ class ContenusPariteImportTest < ActiveSupport::TestCase
                                                     sample("written").merge("points" => nil, "unit" => nil, "starter" => nil, "criteria" => nil, "tolerance" => nil),
                                                     sample("single_choice").merge("points" => 2.5),
                                                     sample("written").merge("image" => { "description" => "Un schéma du texte" }),
-                                                    sample("written").merge("image" => { "description" => "a" * 150 }) ]
+                                                    sample("written").merge("image" => { "description" => "a" * 150 }),
+                                                    sample("single_choice").merge("hint" => "a" * 500), TWO_BLANKS ]
     document = mutated { it["exercises"][0]["questions"] = questions }
     assert_empty import_pairs(document)
     assert_empty script_pairs(document)
@@ -346,6 +354,11 @@ class ContenusPariteImportTest < ActiveSupport::TestCase
     "image : description qui n'est pas un texte" => [ "written", ->(q) { q["image"] = { "description" => 3 } }, "schema" ],
     "image : clé en trop" => [ "written", ->(q) { q["image"] = { "description" => "Un schéma", "url" => "x" } }, "schema" ],
     "image : description d'espaces" => [ "written", ->(q) { q["image"] = { "description" => "   " } }, "blank" ],
+    "indice de 501 caractères" => [ "written", ->(q) { q["hint"] = "a" * 501 }, "schema" ],
+    "indice qui n'est pas un texte" => [ "written", ->(q) { q["hint"] = 3 }, "schema" ],
+    "case 6" => [ "numeric", ->(q) { q["answers"][0]["blank"] = 6 }, "schema" ],
+    "case en texte" => [ "numeric", ->(q) { q["answers"][0]["blank"] = "0" }, "schema" ],
+    "deux cases pour un seul trou" => [ "numeric", ->(q) { q.merge!(TWO_BLANKS, "content" => "AN = ___") }, "question_structure" ],
     "énoncé vide" => [ "written", ->(q) { q["content"] = " " }, "blank" ]
   }.freeze
 
@@ -353,5 +366,30 @@ class ContenusPariteImportTest < ActiveSupport::TestCase
     test "parité question : #{label}" do
       assert_parity(label, with_question(type, &mutation), code)
     end
+  end
+
+  def practice_of(question) = { "statement" => "Complète.", "questions" => [ question ] }
+
+  HINT_CASES = {
+    "indice d'exercice de 401 caractères" => [ ->(c) { c["exercises"][0]["hint"] = "a" * 401 }, "too_long" ],
+    "indice d'exercice fait d'espaces" => [ ->(c) { c["exercises"][0]["hint"] = "  " }, "blank" ],
+    "indice d'exercice qui n'est pas un texte" => [ ->(c) { c["exercises"][0]["hint"] = 3 }, "schema" ],
+    "Je m'entraîne : indice de 501 caractères" => [ ->(c) { c["notions"][0]["practice"] = practice_of(sample("numeric").merge("hint" => "a" * 501)) }, "schema" ],
+    "Je m'entraîne : case en texte" => [ ->(c) { c["notions"][0]["practice"] = practice_of(sample("numeric").tap { it["answers"][0]["blank"] = "0" }) }, "schema" ]
+  }.freeze
+
+  HINT_CASES.each do |label, (mutation, code)|
+    test "parité indice : #{label}" do
+      assert_parity(label, mutated(&mutation), code)
+    end
+  end
+
+  test "parité : les indices à leur longueur maximale passent des deux côtés" do
+    document = mutated do |course|
+      course["exercises"][0]["hint"] = "a" * 400
+      course["notions"][0]["practice"] = practice_of(sample("numeric").merge("hint" => "a" * 500))
+    end
+    assert_empty import_pairs(document)
+    assert_empty script_pairs(document)
   end
 end
