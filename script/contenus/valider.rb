@@ -40,14 +40,16 @@ module Contenus
     # Le schéma v3 (question, answer) : clés admises (additionalProperties: false) et bornes.
     IMAGE_KEYS = %w[description].freeze
     IMAGE_DESCRIPTION_MAX = 150
-    QUESTION_KEYS = %w[content question_type explanation points unit starter criteria answers image tolerance].freeze
-    ANSWER_KEYS = %w[content correct is_correct match].freeze
+    QUESTION_KEYS = %w[content question_type explanation points unit starter criteria answers image tolerance hint].freeze
+    ANSWER_KEYS = %w[content correct is_correct match blank].freeze
     POINTS = (0.5..20)
     TOLERANCE = (0..99_999_999.9999)
-    TEXT_MAX = { "unit" => 10, "starter" => 150 }.freeze
+    TEXT_MAX = { "unit" => 10, "starter" => 150, "hint" => 500 }.freeze
+    EXERCISE_HINT_MAX = 400
     CRITERIA_MAX = 8
     CRITERION_MAX = 150
     ANSWER_TEXT_MAX = 500
+    BLANKS = (0..5) # la case d'une réponse (ADR-0120)
     # Règle du domaine => clé du chemin de l'import (ContentNode::RULE_KEYS) ; toute autre règle porte sur `answers`.
     RULE_KEYS = { blank_marker: "content", negative_tolerance: "tolerance", tolerance_out_of_range: "tolerance",
                   points_out_of_range: "points", unit_not_allowed: "unit", unit_too_long: "unit", unit_invalid: "unit",
@@ -267,9 +269,24 @@ module Contenus
       return unless questions.is_a?(Array)
 
       questions.each_with_index do |question, i|
-        answers = question.is_a?(Hash) ? question["answers"] : nil
+        next unless question.is_a?(Hash) && hint_and_blanks(question, "#{path}.questions[#{i}]")
+
+        answers = question["answers"]
         structure(question, answers, "#{path}.questions[#{i}]") if answers.is_a?(Array) && answers.all?(Hash) && question["question_type"].is_a?(String)
       end
+    end
+
+    # Les bornes du schéma v3 pour l'indice d'une question et la case de ses réponses. → true si rien à refuser.
+    def hint_and_blanks(question, path)
+      before = @schema.size
+      hint, answers = question.values_at("hint", "answers")
+      schema_at("#{path}.hint", "texte de #{TEXT_MAX['hint']} caractères au plus") unless hint.nil? || (hint.is_a?(String) && hint.length <= TEXT_MAX["hint"])
+      (answers.is_a?(Array) ? answers : []).each_with_index { |answer, i| blank_shape(answer["blank"], "#{path}.answers[#{i}].blank") if answer.is_a?(Hash) }
+      @schema.size == before
+    end
+
+    def blank_shape(blank, path)
+      schema_at(path, "case de 0 à 5 attendue") unless blank.nil? || (blank.is_a?(Integer) && BLANKS.cover?(blank))
     end
 
     # Gabarit des 4 blocs : le schéma refuse les bornes de taille (« schema »), l'entité NotionSheet le reste (blank, too_long,
@@ -321,6 +338,7 @@ module Contenus
       elsif !EXERCISE_TYPES.include?(type) then fail_at("#{path}.exercise_type", "invalid_value", "fixation ou evaluation attendu, trouvé #{type.inspect}")
       end
       figure_ref(exercise["figure"], "#{path}.figure", figures)
+      exercise_hint(exercise["hint"], "#{path}.hint")
       questions = exercise["questions"]
       schema_at("#{path}.questions", "liste attendue") if !questions.nil? && !questions.is_a?(Array)
       questions = questions.is_a?(Array) ? questions : []
@@ -332,6 +350,17 @@ module Contenus
       questions.each_with_index { |question, i| question(question, "#{path}.questions[#{i}]", steps) }
       repeated = questions.filter_map { it["content"] if it.is_a?(Hash) }.tally.select { |_, n| n > 1 }.keys
       warn_at(path, "énoncé répété : #{repeated.first.to_s[0, 60]}…") if repeated.any?
+    end
+
+    # L'indice d'un exercice, facultatif : 1 à EXERCISE_HINT_MAX caractères une fois nettoyé, comme ImportCourseTree.
+    def exercise_hint(hint, path)
+      return if hint.nil?
+      return schema_at(path, "texte attendu") unless hint.is_a?(String)
+
+      size = hint.strip.length
+      if size.zero? then fail_at(path, "blank", "indice vide")
+      elsif size > EXERCISE_HINT_MAX then fail_at(path, "too_long", "#{size} caractères (#{EXERCISE_HINT_MAX} au plus)")
+      end
     end
 
     def question(question, path, steps)
@@ -397,6 +426,7 @@ module Contenus
         schema_at("#{path}.#{key}", "texte de #{ANSWER_TEXT_MAX} caractères au plus attendu") unless answer[key].nil? || (answer[key].is_a?(String) && answer[key].length <= ANSWER_TEXT_MAX)
       end
       %w[correct is_correct].each { |key| schema_at("#{path}.#{key}", "booléen attendu") unless [ nil, true, false ].include?(answer[key]) }
+      blank_shape(answer["blank"], "#{path}.blank")
     end
 
     # La correction est obligatoire (20 à 2 000 caractères, espaces réduits). Dans l'exercice d'une notion, elle doit reprendre la méthode.

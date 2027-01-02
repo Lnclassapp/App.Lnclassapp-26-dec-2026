@@ -170,6 +170,7 @@ Le format de référence est [`TEMPLATE.md`](./TEMPLATE.md). Les décisions d'**
 | [0158](./0158-circuit-pr-production.md) | Circuit PR → Develop → production, promotion automatique sans Staging | Accepté | 2026-12-14 | Le train manuel de 16 h (Develop → Staging → main) retardait chaque livraison et échouait 2 fois par passage ; la preuve d'une PR était une ligne collée que GitHub ne vérifiait pas. |
 | [0159](./0159-trois-etapes-et-une-fiche.md) | Trois étapes et une fiche par chantier | Accepté | 2026-12-23 | Un chantier suit toujours trois étapes (cadrer, coder, livrer) et n'écrit qu'un document, une fiche d'une page. |
 | [0160](./0160-tests-de-chaque-contexte.md) | Les tests de chaque contexte, et TypeScript obligatoire avant la production | Accepté | 2026-12-30 | Un changement rejoue toujours les tests de son contexte (Rails ou TypeScript), et la suite TypeScript passe toujours avant la production. |
+| [0161](./0161-courbe-en-points.md) | Courbes des figures en points calculés | Accepté | 2027-01-02 | une courbe de `coordinate_plane` est toujours une liste bornée de points déjà calculés, jamais une formule. |
 <!-- index:end -->
 
 ---

@@ -1,6 +1,6 @@
 # 🧠 DOMAINE · Entities::Catalog::Figure
 # Rôle : une figure paramétrée d'une leçon (clé, sorte, description, paramètres bornés, 0 à 4 curseurs) et ses règles de forme
-# ADR  : 0116-fiche-de-revision-par-notion-et-figures-parametrees (§4.1, §4.2), 0117-figures-des-matieres-de-3eme (§4.2) · UDR : 0141-fiche-de-revision-en-quatre-blocs (§3.3)
+# ADR  : 0116-fiche-de-revision-par-notion-et-figures-parametrees (§4.1, §4.2), 0117-figures-des-matieres-de-3eme (§4.2), 0161-courbe-en-points (courbes) · UDR : 0141-fiche-de-revision-en-quatre-blocs (§3.3)
 # script/contenus/valider.rb ne charge que figure_kinds et figure (hors Zeitwerk) : figure.rb amène ses catalogues si personne ne l'a fait.
 defined?(Entities::Catalog::FigureCatalogs) || require_relative("figure_catalogs")
 
@@ -394,12 +394,28 @@ module Entities
         case spec.type
         when :number then number?(value) && spec.range.cover?(value) ? [] : [ violation(path, name) ]
         when :enum then spec.values.include?(value) ? [] : [ violation(path, name) ]
+        when :curves then curves_errors(kind.item_range, path, name, spec.max, value)
         else
           return [ violation(path, name) ] unless value.is_a?(Array) && value.size <= spec.max
 
           value.each_with_index.flat_map { |item, index| item_errors(kind.item_range, "#{path}[#{index}]", "#{name}[#{index}]", item) }
         end
       end
+
+      # Des courbes : `max` au plus, chacune { "points" => [[x, y], …] }, le nombre de points et chaque coordonnée bornés. Jamais une formule.
+      def self.curves_errors(range, path, name, max, value)
+        return [ violation(path, name) ] unless value.is_a?(Array) && value.size <= max
+
+        value.each_with_index.flat_map do |curve, index|
+          points = curve["points"] if curve.is_a?(Hash) && curve.keys == %w[points]
+          next [ violation("#{path}[#{index}]", "#{name}[#{index}]") ] unless points.is_a?(Array) && FigureKinds::CURVE_POINTS.cover?(points.size)
+
+          bad = points.each_index.reject { |rank| curve_point?(points[rank], range) }
+          bad.map { |rank| violation("#{path}[#{index}].points[#{rank}]", "#{name}[#{index}].points[#{rank}]") }
+        end
+      end
+
+      def self.curve_point?(point, range) = point.is_a?(Array) && point.size == 2 && point.all? { |value| within?(value, range) }
 
       def self.item_errors(range, path, param, item)
         case item

@@ -50,6 +50,30 @@ module Entities
         valid.each { |kind, params| assert_empty Figure.errors_for(raw(kind:, params:)), kind }
       end
 
+      def plane(**params) = raw(kind: "coordinate_plane", params: { "xmin" => 0, "xmax" => 5, "ymin" => 0, "ymax" => 5 }.merge(params.stringify_keys))
+
+      test "coordinate_plane : une courbe est une liste de 2 à 121 points bornés, quatre courbes au plus" do
+        curve = ->(size) { { "points" => Array.new(size) { |rank| [ rank / 30.0, 1 ] } } }
+
+        assert_empty Figure.errors_for(plane(curves: [ curve.(2), curve.(121) ], scale: "free"))
+        assert_empty Figure.errors_for(plane(curves: [], scale: "equal"))
+        assert_equal [ [ "params.curves[0]", "figure_invalid" ] ], reasons(plane(curves: [ curve.(1) ]))
+        assert_equal [ [ "params.curves[1]", "figure_invalid" ] ], reasons(plane(curves: [ curve.(2), curve.(122) ]))
+        assert_equal [ [ "params.curves", "figure_invalid" ] ], reasons(plane(curves: Array.new(5) { curve.(2) }))
+        assert_equal [ [ "params.curves", "figure_invalid" ] ], reasons(plane(curves: "x*x"))
+        assert_equal [ [ "params.scale", "figure_invalid" ] ], reasons(plane(scale: "log"))
+      end
+
+      test "coordinate_plane : une formule, une clé en plus ou un point mal formé dans une courbe est refusé et nommé" do
+        [ "x*x", nil, 3, [], {}, { "f" => "x*x" }, { "points" => "x*x" }, { "points" => [ [ 0, 0 ], [ 1, 1 ] ], "f" => "x*x" } ].each do |curve|
+          assert_equal [ [ "params.curves[0]", "figure_invalid" ] ], reasons(plane(curves: [ curve ])), curve.inspect
+        end
+        [ [ 1 ], [ 1, 2, 3 ], [ 51, 0 ], [ 0, -51 ], [ "1", 2 ], [ 1, nil ], [ [ 1 ], 2 ], { "x" => 1, "y" => 2 }, nil ].each do |point|
+          errors = Figure.errors_for(plane(curves: [ { "points" => [ [ 0, 0 ], point ] } ]))
+          assert_equal [ [ "params.curves[0].points[1]", "figure_invalid", { param: "curves[0].points[1]" } ] ], errors, point.inspect
+        end
+      end
+
       test "stat_chart : graphique hors liste et plus de 20 valeurs refusés ; solid : forme hors liste refusée" do
         assert_equal [ [ "params.chart", "figure_invalid" ] ], reasons(raw(kind: "stat_chart", params: { "chart" => "radar", "series" => [ 1 ] }))
         assert_equal [ [ "params.series", "figure_invalid" ] ], reasons(raw(kind: "stat_chart", params: { "chart" => "bars", "series" => Array.new(21, 1) }))

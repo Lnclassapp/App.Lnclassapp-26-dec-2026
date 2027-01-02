@@ -1,12 +1,13 @@
 # 🧠 DOMAINE · Entities::Catalog::FigureKinds
 # Rôle : liste fermée des onze sortes de figures d'une leçon et bornes de leurs paramètres (une sorte nouvelle = un amendement de l'ADR)
-# ADR  : 0116-fiche-de-revision-par-notion-et-figures-parametrees (§4.2), 0117-figures-des-matieres-de-3eme (§4.2) · UDR : 0141-fiche-de-revision-en-quatre-blocs
+# ADR  : 0116-fiche-de-revision-par-notion-et-figures-parametrees (§4.2), 0117-figures-des-matieres-de-3eme (§4.2), 0161-courbe-en-points (courbes) · UDR : 0141-fiche-de-revision-en-quatre-blocs
 defined?(Entities::Catalog::FigureCatalogs) || require_relative("figure_catalogs")
 
 module Entities
   module Catalog
     module FigureKinds
-      # type : :list (éléments : objet de valeurs simples, tableau de valeurs simples, nombre ou texte), :number ou :enum.
+      # type : :list (éléments : objet de valeurs simples, tableau de valeurs simples, nombre ou texte), :number, :enum
+      # ou :curves (éléments : { "points" => [[x, y], …] }, CURVE_POINTS points).
       # max : longueur d'une liste ; range : bornes d'un nombre ; values : choix d'une énumération.
       Param = Data.define(:type, :max, :range, :values) do
         def initialize(max: nil, range: nil, values: nil, **) = super
@@ -25,11 +26,13 @@ module Entities
       PARAM_PATTERN = /\A[a-z][a-z0-9_]{0,29}\z/
       DESCRIPTION_LENGTH = (150..600)
       MAX_PER_LESSON = 12
+      CURVE_POINTS = (2..121) # coordinate_plane.js : points d'une courbe, reliés dans l'ordre
       MAX_TICKS = 200 # number_line.js : (max - min) / step au plus
 
       def self.list(max) = Param.new(type: :list, max:)
       def self.number(range) = Param.new(type: :number, range:)
       def self.enum(*values) = Param.new(type: :enum, values:)
+      def self.curves(max) = Param.new(type: :curves, max:)
 
       # solid.js : un cône veut radius et height ; une pyramide veut sa base, puis width + depth + height (rectangulaire) ou side + height.
       SOLID_REQUIRED = lambda do |params|
@@ -75,7 +78,8 @@ module Entities
                                        required: ->(_) { %w[xmin xmax ymin ymax] },
                                        params: { "xmin" => number(-50..50), "xmax" => number(-50..50), "ymin" => number(-50..50),
                                                  "ymax" => number(-50..50), "points" => list(12), "vectors" => list(8),
-                                                 "lines" => list(6), "segments" => list(12) }),
+                                                 "lines" => list(6), "segments" => list(12), "curves" => curves(4),
+                                                 "scale" => enum("equal", "free") }),
         "number_line" => Kind.new(name: "number_line", item_range: (-100..100), adjustable: %w[min max step].freeze,
                                   required: ->(_) { %w[min max step] },
                                   params: { "min" => number(-100..100), "max" => number(-100..100), "step" => number(0.01..50),

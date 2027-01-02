@@ -130,6 +130,7 @@ Tableau **généré** depuis l'en-tête de la `fiche.md` de chaque dossier (`mem
 | [`copie-refusee-page-bloquee`](copie-refusee-page-bloquee/memo.md) | livré | bugfix | 2026-10-29 | Copie refusée : la page ne répond plus |
 | [`correction-comme-en-classe`](correction-comme-en-classe/memo.md) | livré | feature | 2026-10-28 | Corriger une copie comme en classe |
 | [`corrections-production`](corrections-production/) | pas de fiche | — | — | — |
+| [`courbes-de-fonctions`](courbes-de-fonctions/fiche.md) | livré | feature | 2027-01-02 | Courbes de fonctions dans les figures |
 | [`cours-eleve`](cours-eleve/memo.md) | planification | feature | 2026-10-15 | Page Cours de l'élève aux couleurs Wave et Djamo |
 | [`cours-pleine-largeur`](cours-pleine-largeur/memo.md) | livré | feature | 2026-11-04 | La fiche de cours remplit l'écran du téléphone |
 | [`couverture-branches-visible`](couverture-branches-visible/memo.md) | en revue | optimisation | 2026-11-15 | Voir la couverture de branches avant le train |
